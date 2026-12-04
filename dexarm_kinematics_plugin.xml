@@ -1,0 +1,7 @@
+<library path="dexarm_kinematics_plugin">
+  <class name="dexarm_moveit_config/DexArmKinematicsPlugin"
+         type="dexarm_kinematics::DexArmKinematicsPlugin"
+         base_class_type="kinematics::KinematicsBase">
+    <description>Closed-form analytical 3-DOF parallelogram kinematics plugin for the Rotrics DexArm.</description>
+  </class>
+</library>

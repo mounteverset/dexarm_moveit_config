@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<robot name="dexarm">
+    <group name="arm">
+        <chain base_link="B_Fix" tip_link="EE"/>
+    </group>
+    <group name="gripper">
+        <chain base_link="EE" tip_link="Suction"/>
+    </group>
+
+    <group_state name="home" group="arm">
+        <joint name="bases" value="0"/>
+        <joint name="B_Rot-In_1" value="0"/>
+        <joint name="Join-In_2" value="0"/>
+    </group_state>
+    <group_state name="ready" group="arm">
+        <joint name="bases" value="0"/>
+        <joint name="B_Rot-In_1" value="0.58"/>
+        <joint name="Join-In_2" value="0.52"/>
+    </group_state>
+
+    <end_effector name="suction_cup" parent_link="EE" group="gripper" parent_group="arm"/>
+    <virtual_joint name="root" type="fixed" parent_frame="world" child_link="B_Fix"/>
+
+    <!-- Only disable collisions for adjacent links and the coaxial elbow clevis (In_1/In_2).
+         All non-adjacent pairs (e.g., B_Fix/EE, B_Fix/In_2, B_Rot/In_2, In_1/EE) stay enabled. -->
+    <disable_collisions link1="B_Fix" link2="B_Rot" reason="Adjacent"/>
+    <disable_collisions link1="B_Rot" link2="In_1" reason="Adjacent"/>
+    <disable_collisions link1="In_1" link2="Join" reason="Adjacent"/>
+    <disable_collisions link1="Join" link2="In_2" reason="Adjacent"/>
+    <disable_collisions link1="In_1" link2="In_2" reason="Default"/>
+    <disable_collisions link1="In_2" link2="EE" reason="Adjacent"/>
+    <disable_collisions link1="EE" link2="Suction" reason="Adjacent"/>
+</robot>

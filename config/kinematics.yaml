@@ -1,0 +1,7 @@
+arm:
+  kinematics_solver: dexarm_moveit_config/DexArmKinematicsPlugin
+  kinematics_solver_timeout: 0.05
+  position_only_ik: true
+  elbow_min_angle: 0.6108652381980153   # 35 deg
+  elbow_max_angle: 2.705260340591211    # 155 deg
+  min_ee_z: 0.02
