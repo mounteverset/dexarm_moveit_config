@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <robot name="dexarm">
     <group name="arm">
+        <joint name="Join-Out_1"/>
+        <joint name="Join-Out_2"/>
         <chain base_link="B_Fix" tip_link="EE"/>
     </group>
     <group name="gripper">
@@ -21,13 +23,19 @@
     <end_effector name="suction_cup" parent_link="EE" group="gripper" parent_group="arm"/>
     <virtual_joint name="root" type="fixed" parent_frame="world" child_link="B_Fix"/>
 
-    <!-- Only disable collisions for adjacent links and the coaxial elbow clevis (In_1/In_2).
-         All non-adjacent pairs (e.g., B_Fix/EE, B_Fix/In_2, B_Rot/In_2, In_1/EE) stay enabled. -->
+    <!-- Only disable collisions for adjacent links, the coaxial elbow clevis (In_1/In_2),
+         the parallel upper parallelogram rods (In_2/Out_2 whose CAD meshes graze at high pitch),
+         and the closed-loop 4-bar pin connections of Out_1 (to B_Rot) and Out_2 (to EE). -->
     <disable_collisions link1="B_Fix" link2="B_Rot" reason="Adjacent"/>
     <disable_collisions link1="B_Rot" link2="In_1" reason="Adjacent"/>
+    <disable_collisions link1="B_Rot" link2="Out_1" reason="Always"/>
     <disable_collisions link1="In_1" link2="Join" reason="Adjacent"/>
     <disable_collisions link1="Join" link2="In_2" reason="Adjacent"/>
+    <disable_collisions link1="Join" link2="Out_1" reason="Adjacent"/>
+    <disable_collisions link1="Join" link2="Out_2" reason="Adjacent"/>
     <disable_collisions link1="In_1" link2="In_2" reason="Default"/>
+    <disable_collisions link1="In_2" link2="Out_2" reason="Default"/>
     <disable_collisions link1="In_2" link2="EE" reason="Adjacent"/>
+    <disable_collisions link1="EE" link2="Out_2" reason="Always"/>
     <disable_collisions link1="EE" link2="Suction" reason="Adjacent"/>
 </robot>

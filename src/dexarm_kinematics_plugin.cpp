@@ -50,6 +50,14 @@ double orientation_error_rad(const geometry_msgs::msg::Quaternion & q_msg, doubl
   return q_actual.angularDistance(q_target);
 }
 
+struct ChainJoint
+{
+  bool active = true;
+  size_t active_index = 0;  // 0..2 into active solution [q0, q1, q2]
+  double multiplier = 1.0;
+  double offset = 0.0;
+};
+
 }  // namespace
 
 class DexArmKinematicsPlugin : public kinematics::KinematicsBase
@@ -64,12 +72,21 @@ public:
     double search_discretization) override
   {
     node_ = node;
-    storeValues(robot_model, group_name, base_frame, tip_frames, search_discretization);
 
-    if (tip_frames_.size() != 1) {
-      RCLCPP_ERROR(logger(), "DexArmKinematicsPlugin expects exactly one tip frame");
-      return false;
+    std::string selected_tip = lookup_param<std::string>(node_, group_name, "tip_name", "");
+    if (selected_tip.empty()) {
+      if (tip_frames.size() == 1 && tip_frames[0] != "Out_1" && tip_frames[0] != "Out_2") {
+        selected_tip = tip_frames[0];
+      } else if (robot_model.hasLinkModel("EE")) {
+        selected_tip = "EE";
+      } else {
+        RCLCPP_ERROR(
+          logger(), "DexArmKinematicsPlugin could not determine a valid tip frame");
+        return false;
+      }
     }
+
+    storeValues(robot_model, group_name, base_frame, {selected_tip}, search_discretization);
 
     const auto * jmg = robot_model_->getJointModelGroup(group_name_);
     if (!jmg) {
@@ -84,19 +101,53 @@ public:
       return false;
     }
 
-    joint_names_.clear();
     for (size_t i = 0; i < 3; ++i) {
       const auto * jm = active_joints[i];
       if (jm->getType() != moveit::core::JointModel::REVOLUTE) {
         RCLCPP_ERROR(logger(), "Joint '%s' must be revolute", jm->getName().c_str());
         return false;
       }
-      joint_names_.push_back(jm->getName());
       const auto & bounds = jm->getVariableBounds();
       if (!bounds.empty() && bounds[0].position_bounded_) {
         geometry_.lower[i] = bounds[0].min_position_;
         geometry_.upper[i] = bounds[0].max_position_;
       }
+    }
+
+    // MoveIt's RobotState::setFromIK builds a bijection over all non-fixed joints in the group
+    // (including mimic joints), so joint_names_ and IK solution vectors must cover all of them.
+    joint_names_.clear();
+    chain_joints_.clear();
+    for (const auto * jm : jmg->getJointModels()) {
+      if (jm->getType() == moveit::core::JointModel::FIXED) {
+        continue;
+      }
+      if (jm->getType() != moveit::core::JointModel::REVOLUTE) {
+        RCLCPP_ERROR(logger(), "Unsupported joint type for '%s'", jm->getName().c_str());
+        return false;
+      }
+      ChainJoint entry{};
+      const auto * mimic = jm->getMimic();
+      const auto * target_joint = mimic ? mimic : jm;
+      bool found = false;
+      for (size_t a = 0; a < 3; ++a) {
+        if (active_joints[a] == target_joint) {
+          entry.active = (mimic == nullptr);
+          entry.active_index = a;
+          entry.multiplier = mimic ? jm->getMimicFactor() : 1.0;
+          entry.offset = mimic ? jm->getMimicOffset() : 0.0;
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        RCLCPP_ERROR(
+          logger(), "Mimic joint '%s' does not reference an active arm joint",
+          jm->getName().c_str());
+        return false;
+      }
+      joint_names_.push_back(jm->getName());
+      chain_joints_.push_back(entry);
     }
 
     link_names_ = {tip_frames_[0]};
@@ -226,7 +277,7 @@ public:
     const std::vector<double> & joint_angles,
     std::vector<geometry_msgs::msg::Pose> & poses) const override
   {
-    if (!initialized_ || joint_angles.size() != 3) {
+    if (!initialized_ || joint_angles.size() != joint_names_.size()) {
       return false;
     }
     moveit::core::RobotState state(robot_model_);
@@ -289,7 +340,14 @@ private:
       return false;
     }
 
-    const double seed_q0 = !ik_seed_state.empty() ? ik_seed_state[0] : 0.0;
+    double seed_q0 = 0.0;
+    for (size_t i = 0; i < chain_joints_.size() && i < ik_seed_state.size(); ++i) {
+      if (chain_joints_[i].active && chain_joints_[i].active_index == 0) {
+        seed_q0 = ik_seed_state[i];
+        break;
+      }
+    }
+
     const auto solved = inverse_kinematics(
       geometry_, ik_pose.position.x, ik_pose.position.y, ik_pose.position.z, seed_q0);
     if (!solved) {
@@ -302,18 +360,28 @@ private:
       }
     }
 
+    std::vector<double> full_solution(chain_joints_.size(), 0.0);
+    for (size_t i = 0; i < chain_joints_.size(); ++i) {
+      const auto & cj = chain_joints_[i];
+      full_solution[i] = cj.multiplier * (*solved)[cj.active_index] + cj.offset;
+    }
+
     if (!consistency_limits.empty()) {
-      if (consistency_limits.size() != 3 || ik_seed_state.size() != 3) {
+      if (consistency_limits.size() != full_solution.size() ||
+        ik_seed_state.size() != full_solution.size())
+      {
         return false;
       }
-      for (size_t i = 0; i < 3; ++i) {
-        if (std::abs((*solved)[i] - ik_seed_state[i]) > consistency_limits[i]) {
+      for (size_t i = 0; i < full_solution.size(); ++i) {
+        if (chain_joints_[i].active &&
+          std::abs(full_solution[i] - ik_seed_state[i]) > consistency_limits[i])
+        {
           return false;
         }
       }
     }
 
-    solution.assign(solved->begin(), solved->end());
+    solution = std::move(full_solution);
     error_code.val = moveit_msgs::msg::MoveItErrorCodes::SUCCESS;
 
     if (solution_callback) {
@@ -331,6 +399,7 @@ private:
   double orientation_tolerance_ = 0.05;
   Geometry geometry_{};
   std::vector<std::string> joint_names_;
+  std::vector<ChainJoint> chain_joints_;
   std::vector<std::string> link_names_;
 };
 

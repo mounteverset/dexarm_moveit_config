@@ -1,0 +1,7 @@
+moveit_setup_assistant_config:
+  urdf:
+    package: dexarm_description
+    relative_path: urdf/dexarm.xacro
+    xacro_args: "is_simulation:=false use_fake_hardware:=true"
+  srdf:
+    relative_path: config/dexarm.srdf
